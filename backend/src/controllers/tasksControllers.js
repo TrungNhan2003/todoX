@@ -1,81 +1,185 @@
 import Task from "../models/Task.js";
+import "../models/User.js";
+import "../models/Project.js";
+import "../models/Category.js";
 
-export const getAllTasks = async (req, res) => {
-  const { filter = "today" } = req.query;
+const ACTIVE_STATUSES = ["active", "todo", "in_progress", "review"];
+const COMPLETE_STATUSES = ["complete", "done"];
+
+const getStartDate = (filter) => {
   const now = new Date();
-  let startDate;
 
   switch (filter) {
-    case "today": {
-      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate()); // 2025-08-24 00:00
-      break;
-    }
+    case "today":
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
     case "week": {
-      const mondayDate =
-        now.getDate() - (now.getDay() - 1) - (now.getDay() === 0 ? 7 : 0);
-      startDate = new Date(now.getFullYear(), now.getMonth(), mondayDate);
-      break;
+      const day = now.getDay();
+      const diff = day === 0 ? 6 : day - 1;
+      const monday = new Date(now);
+      monday.setHours(0, 0, 0, 0);
+      monday.setDate(now.getDate() - diff);
+      return monday;
     }
-    case "month": {
-      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
-      break;
-    }
+
+    case "month":
+      return new Date(now.getFullYear(), now.getMonth(), 1);
+
     case "all":
-    default: {
-      startDate = null;
-    }
+    default:
+      return null;
   }
+};
 
-  const query = startDate ? { createdAt: { $gte: startDate } } :{};
+const taskPopulate = [
+  { path: "project", select: "name status" },
+  { path: "category", select: "name color" },
+  { path: "createdBy", select: "fullName email" },
+  { path: "assignedTo", select: "fullName email" },
+];
 
+export const getAllTasks = async (req, res) => {
   try {
-    const result = await Task.aggregate([
-      {$match: query},
-      {
-        $facet: {
-          tasks: [{ $sort: { createdAt: -1 } }],
-          activeCount: [{ $match: { status: "active" } }, { $count: "count" }],
-          completeCount: [{ $match: { status: "complete" } }, { $count: "count" }],
-        },
-      },
+    const {
+      filter = "all",
+      status,
+      project,
+      category,
+      assignedTo,
+    } = req.query;
+
+    const startDate = getStartDate(filter);
+
+    const baseQuery = {};
+
+    if (startDate) {
+      baseQuery.createdAt = { $gte: startDate };
+    }
+
+    if (project) {
+      baseQuery.project = project;
+    }
+
+    if (category) {
+      baseQuery.category = category;
+    }
+
+    if (assignedTo) {
+      baseQuery.assignedTo = assignedTo;
+    }
+
+    const tasksQuery = { ...baseQuery };
+
+    if (status) {
+      tasksQuery.status = status;
+    }
+
+    const [tasks, activeCount, completeCount] = await Promise.all([
+      Task.find(tasksQuery).populate(taskPopulate).sort({ createdAt: -1 }),
+      Task.countDocuments({
+        ...baseQuery,
+        status: { $in: ACTIVE_STATUSES },
+      }),
+      Task.countDocuments({
+        ...baseQuery,
+        status: { $in: COMPLETE_STATUSES },
+      }),
     ]);
 
-    const tasks = result[0].tasks;
-    const activeCount = result[0].activeCount[0]?.count || 0;
-    const completeCount = result[0].completeCount[0]?.count || 0;
-
-    res.status(200).json({ tasks, activeCount, completeCount });
+    res.status(200).json({
+      tasks,
+      activeCount,
+      completeCount,
+    });
   } catch (error) {
     console.error("Lỗi khi gọi getAllTasks", error);
-    res.status(500).json({ message: "Lỗi hệ thống" });
+    res.status(500).json({
+      message: "Lỗi hệ thống",
+      error: error.message,
+    });
+  }
+};
+
+export const getTaskById = async (req, res) => {
+  try {
+    const task = await Task.findById(req.params.id).populate(taskPopulate);
+
+    if (!task) {
+      return res.status(404).json({ message: "Nhiệm vụ không tồn tại" });
+    }
+
+    res.status(200).json(task);
+  } catch (error) {
+    console.error("Lỗi khi gọi getTaskById", error);
+    res.status(500).json({
+      message: "Lỗi hệ thống",
+      error: error.message,
+    });
   }
 };
 
 export const createTask = async (req, res) => {
   try {
-    const { title } = req.body;
-    const task = new Task({ title });
+    const {
+      title,
+      description,
+      status,
+      priority,
+      dueDate,
+      completedAt,
+      project,
+      category,
+      createdBy,
+      assignedTo,
+      tags,
+    } = req.body;
+
+    const task = new Task({
+      title,
+      description,
+      status,
+      priority,
+      dueDate,
+      completedAt,
+      project,
+      category,
+      createdBy,
+      assignedTo,
+      tags,
+    });
 
     const newTask = await task.save();
-    res.status(201).json(newTask);
+
+    const populatedTask = await Task.findById(newTask._id).populate(
+      taskPopulate
+    );
+
+    res.status(201).json(populatedTask);
   } catch (error) {
     console.error("Lỗi khi gọi createTask", error);
-    res.status(500).json({ message: "Lỗi hệ thống" });
+    res.status(500).json({
+      message: "Lỗi hệ thống",
+      error: error.message,
+    });
   }
 };
 
 export const updateTask = async (req, res) => {
   try {
-    const { title, status, completedAt } = req.body;
-    const updatedTask = await Task.findByIdAndUpdate(
-      req.params.id,
-      {
-        title,
-        status,
-        completedAt,
-      },
-      { new: true }
-    );
+    const payload = { ...req.body };
+
+    if ("status" in payload) {
+      if (COMPLETE_STATUSES.includes(payload.status)) {
+        payload.completedAt = payload.completedAt || new Date();
+      } else {
+        payload.completedAt = null;
+      }
+    }
+
+    const updatedTask = await Task.findByIdAndUpdate(req.params.id, payload, {
+      new: true,
+      runValidators: true,
+    }).populate(taskPopulate);
 
     if (!updatedTask) {
       return res.status(404).json({ message: "Nhiệm vụ không tồn tại" });
@@ -84,21 +188,27 @@ export const updateTask = async (req, res) => {
     res.status(200).json(updatedTask);
   } catch (error) {
     console.error("Lỗi khi gọi updateTask", error);
-    res.status(500).json({ message: "Lỗi hệ thống" });
+    res.status(500).json({
+      message: "Lỗi hệ thống",
+      error: error.message,
+    });
   }
 };
 
 export const deleteTask = async (req, res) => {
   try {
-    const deleteTask = await Task.findByIdAndDelete(req.params.id);
+    const deletedTask = await Task.findByIdAndDelete(req.params.id);
 
-    if (!deleteTask) {
+    if (!deletedTask) {
       return res.status(404).json({ message: "Nhiệm vụ không tồn tại" });
     }
 
-    res.status(200).json(deleteTask);
+    res.status(200).json(deletedTask);
   } catch (error) {
     console.error("Lỗi khi gọi deleteTask", error);
-    res.status(500).json({ message: "Lỗi hệ thống" });
+    res.status(500).json({
+      message: "Lỗi hệ thống",
+      error: error.message,
+    });
   }
 };
