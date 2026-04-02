@@ -2,6 +2,8 @@ import Task from "../models/Task.js";
 import "../models/User.js";
 import "../models/Project.js";
 import "../models/Category.js";
+import "../models/Tag.js";
+import { createActivityLog } from "../utils/activityLogHelper.js";
 
 const ACTIVE_STATUSES = ["active", "todo", "in_progress", "review"];
 const COMPLETE_STATUSES = ["complete", "done"];
@@ -36,20 +38,14 @@ const taskPopulate = [
   { path: "category", select: "name color" },
   { path: "createdBy", select: "fullName email" },
   { path: "assignedTo", select: "fullName email" },
+  { path: "tags", select: "name color description" },
 ];
 
 export const getAllTasks = async (req, res) => {
   try {
-    const {
-      filter = "all",
-      status,
-      project,
-      category,
-      assignedTo,
-    } = req.query;
+    const { filter = "all", status, project, category, assignedTo } = req.query;
 
     const startDate = getStartDate(filter);
-
     const baseQuery = {};
 
     if (startDate) {
@@ -105,7 +101,9 @@ export const getTaskById = async (req, res) => {
     const task = await Task.findById(req.params.id).populate(taskPopulate);
 
     if (!task) {
-      return res.status(404).json({ message: "Nhiệm vụ không tồn tại" });
+      return res.status(404).json({
+        message: "Nhiệm vụ không tồn tại",
+      });
     }
 
     res.status(200).json(task);
@@ -154,6 +152,22 @@ export const createTask = async (req, res) => {
       taskPopulate
     );
 
+    await createActivityLog({
+      action: "CREATE",
+      description: `Tạo task mới: ${populatedTask.title}`,
+      user: createdBy || null,
+      task: populatedTask._id,
+      project: populatedTask.project?._id || populatedTask.project || null,
+      targetModel: "Task",
+      targetId: populatedTask._id,
+      newData: {
+        title: populatedTask.title,
+        status: populatedTask.status,
+        priority: populatedTask.priority,
+      },
+      ipAddress: req.ip,
+    });
+
     res.status(201).json(populatedTask);
   } catch (error) {
     console.error("Lỗi khi gọi createTask", error);
@@ -166,6 +180,14 @@ export const createTask = async (req, res) => {
 
 export const updateTask = async (req, res) => {
   try {
+    const oldTask = await Task.findById(req.params.id);
+
+    if (!oldTask) {
+      return res.status(404).json({
+        message: "Nhiệm vụ không tồn tại",
+      });
+    }
+
     const payload = { ...req.body };
 
     if ("status" in payload) {
@@ -181,9 +203,26 @@ export const updateTask = async (req, res) => {
       runValidators: true,
     }).populate(taskPopulate);
 
-    if (!updatedTask) {
-      return res.status(404).json({ message: "Nhiệm vụ không tồn tại" });
-    }
+    await createActivityLog({
+      action: "UPDATE",
+      description: `Cập nhật task: ${updatedTask.title}`,
+      user: updatedTask.createdBy?._id || updatedTask.createdBy || null,
+      task: updatedTask._id,
+      project: updatedTask.project?._id || updatedTask.project || null,
+      targetModel: "Task",
+      targetId: updatedTask._id,
+      oldData: {
+        title: oldTask.title,
+        status: oldTask.status,
+        priority: oldTask.priority,
+      },
+      newData: {
+        title: updatedTask.title,
+        status: updatedTask.status,
+        priority: updatedTask.priority,
+      },
+      ipAddress: req.ip,
+    });
 
     res.status(200).json(updatedTask);
   } catch (error) {
@@ -200,8 +239,26 @@ export const deleteTask = async (req, res) => {
     const deletedTask = await Task.findByIdAndDelete(req.params.id);
 
     if (!deletedTask) {
-      return res.status(404).json({ message: "Nhiệm vụ không tồn tại" });
+      return res.status(404).json({
+        message: "Nhiệm vụ không tồn tại",
+      });
     }
+
+    await createActivityLog({
+      action: "DELETE",
+      description: `Xóa task: ${deletedTask.title}`,
+      user: deletedTask.createdBy || null,
+      task: deletedTask._id,
+      project: deletedTask.project || null,
+      targetModel: "Task",
+      targetId: deletedTask._id,
+      oldData: {
+        title: deletedTask.title,
+        status: deletedTask.status,
+        priority: deletedTask.priority,
+      },
+      ipAddress: req.ip,
+    });
 
     res.status(200).json(deletedTask);
   } catch (error) {

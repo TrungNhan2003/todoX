@@ -1,6 +1,7 @@
 import Attachment from "../models/Attachment.js";
 import "../models/User.js";
 import "../models/Task.js";
+import { createActivityLog } from "../utils/activityLogHelper.js";
 
 export const getAllAttachments = async (req, res) => {
   try {
@@ -87,6 +88,22 @@ export const uploadAttachment = async (req, res) => {
       .populate("task", "title status")
       .populate("uploadedBy", "fullName email avatar");
 
+    await createActivityLog({
+      action: "UPLOAD",
+      description: `Upload file: ${populatedAttachment.originalName}`,
+      user: uploadedBy || null,
+      task: populatedAttachment.task?._id || populatedAttachment.task || null,
+      targetModel: "Attachment",
+      targetId: populatedAttachment._id,
+      newData: {
+        fileName: populatedAttachment.fileName,
+        originalName: populatedAttachment.originalName,
+        fileType: populatedAttachment.fileType,
+        fileSize: populatedAttachment.fileSize,
+      },
+      ipAddress: req.ip,
+    });
+
     res.status(201).json({
       message: "Upload file thành công",
       attachment: populatedAttachment,
@@ -102,6 +119,14 @@ export const uploadAttachment = async (req, res) => {
 
 export const updateAttachment = async (req, res) => {
   try {
+    const oldAttachment = await Attachment.findById(req.params.id);
+
+    if (!oldAttachment) {
+      return res.status(404).json({
+        message: "Attachment không tồn tại",
+      });
+    }
+
     const updatedAttachment = await Attachment.findByIdAndUpdate(
       req.params.id,
       req.body,
@@ -113,11 +138,34 @@ export const updateAttachment = async (req, res) => {
       .populate("task", "title status")
       .populate("uploadedBy", "fullName email avatar");
 
-    if (!updatedAttachment) {
-      return res.status(404).json({
-        message: "Attachment không tồn tại",
-      });
-    }
+    await createActivityLog({
+      action: "UPDATE",
+      description: `Cập nhật attachment: ${
+        updatedAttachment.originalName || updatedAttachment.fileName
+      }`,
+      user:
+        updatedAttachment.uploadedBy?._id ||
+        updatedAttachment.uploadedBy ||
+        null,
+      task: updatedAttachment.task?._id || updatedAttachment.task || null,
+      targetModel: "Attachment",
+      targetId: updatedAttachment._id,
+      oldData: {
+        fileName: oldAttachment.fileName,
+        originalName: oldAttachment.originalName,
+        fileType: oldAttachment.fileType,
+        fileSize: oldAttachment.fileSize,
+        fileUrl: oldAttachment.fileUrl,
+      },
+      newData: {
+        fileName: updatedAttachment.fileName,
+        originalName: updatedAttachment.originalName,
+        fileType: updatedAttachment.fileType,
+        fileSize: updatedAttachment.fileSize,
+        fileUrl: updatedAttachment.fileUrl,
+      },
+      ipAddress: req.ip,
+    });
 
     res.status(200).json(updatedAttachment);
   } catch (error) {
@@ -138,6 +186,25 @@ export const deleteAttachment = async (req, res) => {
         message: "Attachment không tồn tại",
       });
     }
+
+    await createActivityLog({
+      action: "DELETE",
+      description: `Xóa attachment: ${
+        deletedAttachment.originalName || deletedAttachment.fileName
+      }`,
+      user: deletedAttachment.uploadedBy || null,
+      task: deletedAttachment.task || null,
+      targetModel: "Attachment",
+      targetId: deletedAttachment._id,
+      oldData: {
+        fileName: deletedAttachment.fileName,
+        originalName: deletedAttachment.originalName,
+        fileType: deletedAttachment.fileType,
+        fileSize: deletedAttachment.fileSize,
+        fileUrl: deletedAttachment.fileUrl,
+      },
+      ipAddress: req.ip,
+    });
 
     res.status(200).json({
       message: "Xóa attachment thành công",
