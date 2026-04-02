@@ -12,7 +12,7 @@ const TaskList = ({ filteredTasks, filter, handleTaskChanged }) => {
     <div className="space-y-3">
       {filteredTasks.map((task, index) => (
         <TaskCard
-          key={task._id ?? index}
+          key={task._id} // ✅ Simple key, no unmount/remount
           task={task}
           index={index}
           handleTaskChanged={handleTaskChanged}

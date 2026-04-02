@@ -1,61 +1,326 @@
 import React, { useState } from "react";
-import { Card } from "./ui/card";
-import { Input } from "./ui/input";
 import { Button } from "./ui/button";
-import { Plus } from "lucide-react";
+import { Input } from "./ui/input";
+import { Plus, Tag, Folder, Star, Calendar, Clock, X } from "lucide-react";
 import { toast } from "sonner";
 import api from "@/lib/axios";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { useProjects } from "@/hooks/useData";
 
 const AddTask = ({ handleNewTaskAdded }) => {
-  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [open, setOpen] = useState(false);
+  const [showCreateGroup, setShowCreateGroup] = useState(false);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [selectedProject, setSelectedProject] = useState("");
+  const [newGroupName, setNewGroupName] = useState("");
+  const [isPriority, setIsPriority] = useState(false);
+  const [deadline, setDeadline] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const { projects, loading: projectsLoading } = useProjects();
+
+  const resetForm = () => {
+    setTitle("");
+    setDescription("");
+    setSelectedProject("");
+    setNewGroupName("");
+    setIsPriority(false);
+    setDeadline("");
+    setShowCreateGroup(false);
+  };
+
+  const createGroup = async () => {
+    if (!newGroupName.trim()) {
+      toast.error("Vui lòng nhập tên nhóm");
+      return;
+    }
+
+    try {
+      const response = await api.post("/projects", {
+        name: newGroupName.trim(),
+        description: `Nhóm ${newGroupName.trim()}`,
+      });
+      
+      toast.success(`Đã tạo nhóm "${newGroupName.trim()}"`);
+      setSelectedProject(response.data.data._id);
+      setNewGroupName("");
+      setShowCreateGroup(false);
+      
+      // Refresh projects list
+      handleNewTaskAdded();
+    } catch (error) {
+      console.error("Lỗi khi tạo nhóm:", error);
+      toast.error("Không thể tạo nhóm");
+    }
+  };
 
   const addTask = async () => {
-    if (newTaskTitle.trim()) {
-      try {
-        await api.post("/tasks", { title: newTaskTitle });
-        toast.success(`Nhiệm vụ ${newTaskTitle} đã được thêm vào.`);
-        handleNewTaskAdded();
-      } catch (error) {
-        console.error("Lỗi xảy ra khi thêm task.", error);
-        toast.error("Lỗi xảy ra khi thêm nhiệm vụ mới.");
+    if (!title.trim()) {
+      toast.error("Tiêu đề không được để trống");
+      return;
+    }
+
+    if (!selectedProject) {
+      toast.error("Vui lòng chọn nhóm");
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      // Parse deadline if provided
+      let dueDate = null;
+      if (deadline) {
+        dueDate = new Date(deadline).toISOString();
       }
 
-      setNewTaskTitle("");
-    }else {
-       toast.error("Bạn cần nhập nội dung cảu nhiệm vụ");
+      // Create task with priority toggle
+      await api.post("/tasks", {
+        title: title.trim(),
+        description: description.trim() || undefined,
+        project: selectedProject,
+        dueDate: dueDate,
+        isPriority: !!isPriority, // Ensure boolean
+      });
+
+      toast.success("Đã thêm task thành công!");
+      resetForm();
+      setOpen(false);
+      handleNewTaskAdded();
+    } catch (error) {
+      console.error("Lỗi khi thêm task:", error);
+      const message = error.response?.data?.message || "Lỗi xảy ra khi thêm task";
+      toast.error(message);
+    } finally {
+      setLoading(false);
     }
   };
 
   const handleKeyPress = (event) => {
-    if(event.key === "Enter"){
-      addTask();
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (showCreateGroup) {
+        createGroup();
+      } else {
+        addTask();
+      }
     }
   };
 
-  return (
-    <Card className="p-6 border-0 bg-gradient-card shadow-custom-lg">
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <Input
-          type="text"
-          placeholder="Cần phải làm gì?"
-          className="h-12 text-base bg-slate-50 sm:flex-1 border-border/50 focus:border-primary/50 focus:ring-primary/20"
-          value={newTaskTitle}
-          onChange={(even) => setNewTaskTitle(even.target.value)}
-          onKeyPress={handleKeyPress}
-        />
+  // Format datetime for input
+  const formatDateTimeLocal = (date) => {
+    if (!date) return "";
+    const d = new Date(date);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    return `${year}-${month}-${day}T${hours}:${minutes}`;
+  };
 
-        <Button 
-        variant="gradient" 
-        size="xl" 
-        className="px-6" 
-        onClick={addTask}
-        disabled={!newTaskTitle.trim()}
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          variant="gradient"
+          size="lg"
+          className="w-full h-14 text-lg font-semibold shadow-lg hover:shadow-xl transition-all"
         >
-          <Plus className="size-5" />
-          Thêm
+          <Plus className="w-6 h-6 mr-2" />
+          Thêm Task Mới
         </Button>
-      </div>
-    </Card>
+      </DialogTrigger>
+
+      <DialogContent className="sm:max-w-[550px]">
+        <DialogHeader>
+          <DialogTitle className="text-2xl font-bold">Thêm Task Mới</DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-5 py-4">
+          {/* Title */}
+          <div className="space-y-2">
+            <label className="text-sm font-medium flex items-center gap-2">
+              <Tag className="w-4 h-4" />
+              Tiêu đề *
+            </label>
+            <Input
+              placeholder="Viết tiêu đề task..."
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyPress={handleKeyPress}
+              className="h-12 text-base"
+              autoFocus
+            />
+          </div>
+
+          {/* Description */}
+          <div className="space-y-2">
+            <label className="text-sm font-medium">
+              Ghi chú (tuỳ chọn)
+            </label>
+            <textarea
+              placeholder="Mô tả chi tiết..."
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full min-h-[80px] p-3 text-base border rounded-md border-border/50 focus:border-primary/50 focus:ring-primary/20 resize-none"
+            />
+          </div>
+
+          {/* Group/Category Selection */}
+          <div className="space-y-2">
+            <label className="text-sm font-medium flex items-center gap-2">
+              <Folder className="w-4 h-4" />
+              Nhóm / Category *
+            </label>
+            
+            {showCreateGroup ? (
+              // Create new group mode
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Tên nhóm mới..."
+                  value={newGroupName}
+                  onChange={(e) => setNewGroupName(e.target.value)}
+                  onKeyPress={handleKeyPress}
+                  className="h-12 text-base flex-1"
+                  autoFocus
+                />
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setShowCreateGroup(false);
+                    setNewGroupName("");
+                  }}
+                  size="icon"
+                  className="h-12 w-12"
+                >
+                  <X className="w-5 h-5" />
+                </Button>
+                <Button
+                  variant="gradient"
+                  onClick={createGroup}
+                  size="icon"
+                  className="h-12 w-12"
+                  disabled={!newGroupName.trim()}
+                >
+                  <Plus className="w-5 h-5" />
+                </Button>
+              </div>
+            ) : (
+              // Select existing group mode
+              <div className="flex gap-2">
+                <select
+                  value={selectedProject}
+                  onChange={(e) => setSelectedProject(e.target.value)}
+                  className="flex-1 h-12 px-4 text-base bg-background border rounded-md border-border/50 focus:border-primary/50 focus:ring-primary/20"
+                >
+                  <option value="">Chọn nhóm...</option>
+                  {projects.map((project) => (
+                    <option key={project._id} value={project._id}>
+                      {project.name}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  variant="outline"
+                  onClick={() => setShowCreateGroup(true)}
+                  size="icon"
+                  className="h-12 w-12"
+                  title="Tạo nhóm mới"
+                >
+                  <Plus className="w-5 h-5" />
+                </Button>
+              </div>
+            )}
+            
+            {!showCreateGroup && (
+              <p className="text-xs text-muted-foreground">
+                Chọn nhóm có sẵn hoặc nhấn + để tạo nhóm mới
+              </p>
+            )}
+          </div>
+
+          {/* Deadline */}
+          <div className="space-y-2">
+            <label className="text-sm font-medium flex items-center gap-2">
+              <Calendar className="w-4 h-4" />
+              Deadline (tuỳ chọn)
+            </label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Clock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input
+                  type="datetime-local"
+                  value={deadline ? formatDateTimeLocal(new Date(deadline)) : ""}
+                  onChange={(e) => setDeadline(e.target.value)}
+                  className="h-12 pl-10 text-base"
+                />
+              </div>
+              {deadline && (
+                <Button
+                  variant="outline"
+                  onClick={() => setDeadline("")}
+                  size="icon"
+                  className="h-12 w-12"
+                  title="Xoá deadline"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Chọn ngày giờ hoàn thành task
+            </p>
+          </div>
+
+          {/* Priority Toggle */}
+          <div className="flex items-center justify-between p-4 rounded-lg bg-gradient-to-r from-yellow-50 to-orange-50 border border-yellow-200">
+            <div className="flex items-center gap-3">
+              <Star className={`w-5 h-5 ${isPriority ? 'text-yellow-500 fill-yellow-500' : 'text-gray-400'}`} />
+              <div>
+                <label className="text-sm font-medium">Ưu tiên cao</label>
+                <p className="text-xs text-muted-foreground">
+                  Bật để highlight task
+                </p>
+              </div>
+            </div>
+            <Switch
+              checked={isPriority}
+              onCheckedChange={setIsPriority}
+              className="data-[state=checked]:bg-yellow-500"
+            />
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex gap-3 pt-4">
+            <Button
+              variant="outline"
+              onClick={() => setOpen(false)}
+              className="flex-1"
+              disabled={loading}
+            >
+              Huỷ
+            </Button>
+            <Button
+              variant="gradient"
+              onClick={addTask}
+              className="flex-1"
+              disabled={loading || !title.trim() || (!selectedProject && !showCreateGroup)}
+            >
+              {loading ? "Đang thêm..." : "Thêm Task"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 
