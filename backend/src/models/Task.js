@@ -58,10 +58,12 @@ const taskSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
-    tags: {
-      type: [String],
-      default: [],
-    },
+    tags: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Tag",
+      },
+    ],
   },
   {
     timestamps: true,

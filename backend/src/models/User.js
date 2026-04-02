@@ -36,6 +36,11 @@ const userSchema = new mongoose.Schema(
       ref: "Role",
       required: [true, "Role là bắt buộc"],
     },
+    team: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Team",
+      default: null,
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -46,7 +51,6 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-// Hash password trước khi lưu
 userSchema.pre("save", async function (next) {
   if (!this.isModified("password")) return next();
 
@@ -59,12 +63,10 @@ userSchema.pre("save", async function (next) {
   }
 });
 
-// So sánh mật khẩu khi đăng nhập
 userSchema.methods.comparePassword = async function (plainPassword) {
   return bcrypt.compare(plainPassword, this.password);
 };
 
-// Ẩn password khi trả dữ liệu ra ngoài
 userSchema.methods.toJSON = function () {
   const obj = this.toObject();
   delete obj.password;
