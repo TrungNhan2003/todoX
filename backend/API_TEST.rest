@@ -1,0 +1,41 @@
+### Reset verification (set isVerified = false)
+POST http://localhost:5001/api/auth/reset-verification
+Content-Type: application/json
+
+{
+  "email": "ngdanh1509@gmail.com"
+}
+
+### Send verification email
+POST http://localhost:5001/api/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Test User",
+  "email": "ngdanh1509@gmail.com",
+  "password": "Test123456"
+}
+
+### Verify email (replace TOKEN with actual token from DB or email link)
+GET http://localhost:5001/api/auth/verify-email?token=TOKEN
+
+### Resend verification email
+POST http://localhost:5001/api/auth/resend-verification
+Content-Type: application/json
+
+{
+  "email": "ngdanh1509@gmail.com"
+}
+
+### Login
+POST http://localhost:5001/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "ngdanh1509@gmail.com",
+  "password": "Test123456"
+}
+
+### Get current user (replace TOKEN)
+GET http://localhost:5001/api/auth/me
+Authorization: Bearer TOKEN

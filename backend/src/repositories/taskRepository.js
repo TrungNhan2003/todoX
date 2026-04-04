@@ -77,11 +77,11 @@ class TaskRepository extends BaseRepository {
       query.status = { $ne: TASK_STATUS.DONE };
     }
 
-    // Time-based filters (today, week, month)
+    // Time-based filters (today, week, month) - based on dueDate, not createdAt
     if (filters.filter) {
       const dateRange = this.getDateRange(filters.filter);
       if (dateRange) {
-        query.createdAt = { $gte: dateRange };
+        query.dueDate = dateRange;
       }
     }
 
@@ -96,18 +96,25 @@ class TaskRepository extends BaseRepository {
    */
   getDateRange(filter) {
     const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
     switch (filter) {
       case FILTER_OPTIONS.TODAY:
-        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        return { $gte: todayStart };
 
       case FILTER_OPTIONS.WEEK:
-        const mondayDate =
-          now.getDate() - (now.getDay() - 1) - (now.getDay() === 0 ? 7 : 0);
-        return new Date(now.getFullYear(), now.getMonth(), mondayDate);
+        // Today + 7 days
+        const weekEnd = new Date(todayStart);
+        weekEnd.setDate(weekEnd.getDate() + 7);
+        return { $gte: todayStart, $lte: weekEnd };
 
       case FILTER_OPTIONS.MONTH:
-        return new Date(now.getFullYear(), now.getMonth(), 1);
+        // Start of current month
+        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+        return { $gte: monthStart };
+
+      case FILTER_OPTIONS.ALL:
+        return null;
 
       default:
         return null;
@@ -118,8 +125,15 @@ class TaskRepository extends BaseRepository {
    * Get tasks with statistics
    */
   async getTasksWithStats(query) {
-    console.log('=== getTasksWithStats ===');
-    console.log('Query:', JSON.stringify(query, null, 2));
+    // Convert string ObjectIds to mongoose.Types.ObjectId for aggregation
+    // (aggregate does NOT auto-cast like find does)
+    const castQuery = { ...query };
+    if (castQuery.createdBy && typeof castQuery.createdBy === 'string') {
+      castQuery.createdBy = new mongoose.Types.ObjectId(castQuery.createdBy);
+    }
+    if (castQuery.project && typeof castQuery.project === 'string') {
+      castQuery.project = new mongoose.Types.ObjectId(castQuery.project);
+    }
 
     // ✅ Get status ObjectIds for aggregation
     const TaskStatus = (await import('../models/TaskStatus.js')).default;
@@ -130,7 +144,7 @@ class TaskRepository extends BaseRepository {
     });
 
     const result = await Task.aggregate([
-      { $match: query },
+      { $match: castQuery },
       {
         $facet: {
           tasks: [{ $sort: { createdAt: -1 } }],
@@ -163,29 +177,18 @@ class TaskRepository extends BaseRepository {
       },
     ]);
 
-    console.log('Raw aggregation tasks:', result[0].tasks.length);
-    console.log('Done count:', result[0].doneCount[0]?.count || 0);
-
-    // Populate status and priority for each task
+    // Populate status, priority, and project for each task
     const taskIds = result[0].tasks.map(t => t._id);
     const populatedTasks = await Task.find({ _id: { $in: taskIds } })
       .populate('status', 'name color description')
       .populate('priority', 'name color level')
+      .populate('project', 'name description')
       .setOptions({ strictPopulate: false });
 
     // Maintain order from aggregation
     const orderedTasks = taskIds.map(id =>
       populatedTasks.find(t => t._id.toString() === id.toString())
     ).filter(t => t);
-
-    console.log('Populated tasks:', orderedTasks.length);
-    if (orderedTasks.length > 0) {
-      console.log('First task after populate:', {
-        id: orderedTasks[0]._id,
-        status: orderedTasks[0].status,
-        updatedAt: orderedTasks[0].updatedAt
-      });
-    }
 
     // Return populated tasks
     return {
@@ -278,9 +281,21 @@ class TaskRepository extends BaseRepository {
    * Get overdue tasks
    */
   async getOverdueTasks() {
+    // Find completed status IDs (any status containing "DONE" or "COMPLETED")
+    const TaskStatus = mongoose.model('TaskStatus');
+    const completedStatuses = await TaskStatus.find({
+      name: { $in: ['DONE', 'COMPLETED', 'Completed', 'Done'] },
+    }).select('_id');
+    const completedStatusIds = completedStatuses.map((s) => s._id);
+
+    const statusFilter =
+      completedStatusIds.length > 0
+        ? { $nin: completedStatusIds }
+        : { $ne: null }; // fallback: no completed statuses to exclude
+
     return await this.model.find({
       dueDate: { $lt: new Date() },
-      status: { $ne: TASK_STATUS.DONE },
+      status: statusFilter,
       deletedAt: null,
     });
   }
@@ -292,11 +307,27 @@ class TaskRepository extends BaseRepository {
     const now = new Date();
     const soon = new Date(now.getTime() + hours * 60 * 60 * 1000);
 
+    // Find completed status IDs
+    const TaskStatus = mongoose.model('TaskStatus');
+    const completedStatuses = await TaskStatus.find({
+      name: { $in: ['DONE', 'COMPLETED', 'Completed', 'Done'] },
+    }).select('_id');
+    const completedStatusIds = completedStatuses.map((s) => s._id);
+
+    const statusFilter =
+      completedStatusIds.length > 0
+        ? { $nin: completedStatusIds }
+        : { $ne: null };
+
     return await this.model.find({
       dueDate: { $gte: now, $lte: soon },
-      status: { $ne: TASK_STATUS.DONE },
+      status: statusFilter,
       deletedAt: null,
-    });
+    })
+    .populate('project', 'name description')
+    .populate('status', 'name color description')
+    .populate('priority', 'name color level')
+    .setOptions({ strictPopulate: false });
   }
 }
 

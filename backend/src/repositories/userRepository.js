@@ -67,6 +67,17 @@ class UserRepository extends BaseRepository {
       { new: true }
     );
   }
+
+  /**
+   * Find user by custom query
+   */
+  async findByQuery(filter) {
+    // Always exclude deleted users unless explicitly querying them
+    if (filter.deletedAt === undefined) {
+      filter.deletedAt = null;
+    }
+    return await this.model.findOne(filter);
+  }
 }
 
 export default new UserRepository();

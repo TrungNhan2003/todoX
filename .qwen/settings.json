@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run *)",
+      "Bash(lsof *)",
+      "Bash(sleep *)",
+      "Bash(npm install)",
+      "Bash(kill *)",
+      "Bash(mkdir *)",
+      "Bash(touch *)",
+      "Bash(node *)",
+      "Bash(cd *)",
+      "Bash(xargs *)",
+      "Bash(curl *)",
+      "Bash(jq *)",
+      "Bash(mv *)",
+      "Bash(echo *)",
+      "Bash(journalctl *)",
+      "Bash(tail *)",
+      "Bash(npx *)",
+      "Bash(rm *)"
+    ]
+  },
+  "$version": 3
+}

@@ -1,6 +1,6 @@
-import React from "react";
 import { Button } from "./ui/button";
 import { LogOut, User } from "lucide-react";
+import NotificationDropdown from "./NotificationDropdown";
 
 export const Header = ({ user, onLogout }) => {
   return (
@@ -17,6 +17,7 @@ export const Header = ({ user, onLogout }) => {
 
         {user && (
           <div className="flex items-center gap-3">
+            <NotificationDropdown />
             <div className="flex items-center gap-2 px-3 py-2 text-sm bg-white rounded-lg shadow-sm">
               <User className="w-4 h-4 text-muted-foreground" />
               <span className="font-medium">{user.fullName}</span>

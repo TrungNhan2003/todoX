@@ -7,9 +7,6 @@ import ApiResponse from '../utils/ApiResponse.js';
  * POST /api/tasks
  */
 export const createTask = catchAsync(async (req, res) => {
-  console.log('Create task request:', req.body);
-  console.log('User:', req.user);
-  
   try {
     const task = await taskService.createTask(req.body, req.user.id);
 
@@ -20,9 +17,25 @@ export const createTask = catchAsync(async (req, res) => {
 
     res.status(statusCode).json(response);
   } catch (error) {
-    console.error('Create task error:', error);
     throw error;
   }
+});
+
+/**
+ * Get tasks due soon (for notifications)
+ * GET /api/tasks/due-soon
+ */
+export const getTasksDueSoon = catchAsync(async (req, res) => {
+  const minutes = parseInt(req.query.minutes) || 5;
+  const hours = minutes / 60;
+  const tasks = await taskService.getTasksDueSoon(hours, req.user.id);
+
+  const { statusCode, response } = ApiResponse.ok(
+    'Lấy danh sách task sắp đến hạn thành công',
+    tasks
+  );
+
+  res.status(statusCode).json(response);
 });
 
 /**
@@ -156,6 +169,41 @@ export const getTaskActivity = catchAsync(async (req, res) => {
     result.activities,
     result.pagination
   );
+
+  res.status(statusCode).json(response);
+});
+
+/**
+ * Upload attachment to task
+ * POST /api/tasks/:id/attachments
+ */
+export const uploadAttachment = catchAsync(async (req, res) => {
+  if (!req.file) {
+    const { statusCode, response } = ApiResponse.error('Vui lòng chọn file để upload', 400);
+    return res.status(statusCode).json(response);
+  }
+
+  const { statusCode, response } = await taskService.addTaskAttachment(
+    req.params.id,
+    req.file,
+    req.user.id
+  );
+
+  res.status(statusCode).json(response);
+});
+
+/**
+ * Delete attachment from task
+ * DELETE /api/tasks/:id/attachments/:attachmentId
+ */
+export const deleteAttachment = catchAsync(async (req, res) => {
+  await taskService.removeTaskAttachment(
+    req.params.id,
+    req.params.attachmentId,
+    req.user.id
+  );
+
+  const { statusCode, response } = ApiResponse.ok('Xóa file đính kèm thành công');
 
   res.status(statusCode).json(response);
 });

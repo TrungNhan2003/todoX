@@ -1,5 +1,3 @@
-import React from "react";
-
 const NotFound = () => {
   return (
     <div className="flex flex-col items-center justify-center min-h-screen w-screen text-center bg-slate-50">

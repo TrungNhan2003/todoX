@@ -2,6 +2,7 @@ import express from 'express';
 import * as taskController from '../controllers/taskController.js';
 import * as taskStatusController from '../controllers/taskStatusController.js';
 import { authenticate } from '../middlewares/auth.js';
+import { upload } from '../middlewares/upload.js';
 import {
   createTaskValidator,
   updateTaskValidator,
@@ -16,6 +17,7 @@ const router = express.Router();
 router.use(authenticate);
 
 // Routes
+router.get('/due-soon', taskController.getTasksDueSoon);
 router.get('/', getTasksValidator, validate, taskController.getTasks);
 router.post('/', createTaskValidator, validate, taskController.createTask);
 router.get('/:id', taskController.getTaskById);
@@ -31,5 +33,9 @@ router.delete('/:id/assign/:userId', taskController.removeAssignee);
 
 // Activity log
 router.get('/:id/activity', taskController.getTaskActivity);
+
+// File attachments
+router.post('/:id/attachments', upload.single('file'), taskController.uploadAttachment);
+router.delete('/:id/attachments/:attachmentId', taskController.deleteAttachment);
 
 export default router;

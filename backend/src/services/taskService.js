@@ -3,28 +3,24 @@ import projectRepository from '../repositories/projectRepository.js';
 import notificationService from './notificationService.js';
 import activityLogService from './activityLogService.js';
 import AppError from '../utils/AppError.js';
+import ApiResponse from '../utils/ApiResponse.js';
 import { TASK_STATUS, NOTIFICATION_TYPES, ACTIVITY_ACTIONS, ENTITY_TYPES } from '../utils/constants.js';
 
 /**
  * Create a new task
  */
 export const createTask = async (taskData, userId) => {
-  const { project: projectId, assignees, tags, dueDate, isPriority, status, ...rest } = taskData;
-
-  console.log('Creating task:', { projectId, userId, isPriority, dueDate });
+  const { project: projectId, assignees, tags, dueDate, isPriority, priority, status, ...rest } = taskData;
 
   // Verify project exists and user is member
   try {
     const project = await projectRepository.getProjectById(projectId);
 
     if (!project) {
-      console.error('Project not found:', projectId);
       throw AppError.notFound('Project không tồn tại');
     }
-
-    console.log('Project found:', project.name);
   } catch (error) {
-    console.error('Error getting project:', error);
+    if (error instanceof AppError) throw error;
     throw error;
   }
 
@@ -47,15 +43,19 @@ export const createTask = async (taskData, userId) => {
     statusId = todoStatus?._id;
   }
 
-  // Get priority based on toggle
+  // Get priority based on toggle or direct ID
   const Priority = (await import('../models/Priority.js')).default;
   let priorityId = null;
-  if (isPriority) {
-    // Get HIGH priority
+
+  if (priority) {
+    // Direct priority ObjectId from frontend
+    priorityId = priority;
+  } else if (isPriority) {
+    // Get HIGH priority for legacy boolean toggle
     const highPriority = await Priority.findOne({ name: 'HIGH' });
     priorityId = highPriority?._id;
   }
-  
+
   if (!priorityId) {
     // Get MEDIUM priority (default)
     const mediumPriority = await Priority.findOne({ name: 'MEDIUM' });
@@ -109,17 +109,11 @@ export const createTask = async (taskData, userId) => {
  * Get tasks with filters and pagination
  */
 export const getTasks = async (filters, userId) => {
-  console.log('getTasks called with:', { filters, userId });
-  
   // Build query
   const query = taskRepository.buildQuery(filters, userId);
-  
-  console.log('Query built:', JSON.stringify(query, null, 2));
 
   // Get tasks with stats
   const { tasks, stats } = await taskRepository.getTasksWithStats(query);
-  
-  console.log('Tasks found:', tasks.length);
 
   return {
     tasks,
@@ -352,6 +346,78 @@ export const getOverdueTasks = async () => {
 /**
  * Get tasks due soon
  */
-export const getTasksDueSoon = async (hours = 24) => {
-  return await taskRepository.getTasksDueSoon(hours);
+export const getTasksDueSoon = async (hours = 24, userId = null) => {
+  const tasks = await taskRepository.getTasksDueSoon(hours);
+  if (userId) {
+    return tasks.filter(t => t.createdBy?.toString() === userId);
+  }
+  return tasks;
+};
+
+/**
+ * Add attachment to task
+ */
+export const addTaskAttachment = async (taskId, file, userId) => {
+  const task = await taskRepository.getTaskById(taskId);
+
+  if (!task) {
+    return ApiResponse.notFound('Task không tồn tại');
+  }
+
+  // Check if user has permission (creator or assignee)
+  const isCreator = task.createdBy?._id?.toString() === userId;
+  const isAssignee = task.assignees?.some(a => a.user?._id?.toString() === userId);
+
+  if (!isCreator && !isAssignee) {
+    return ApiResponse.forbidden('Bạn không có quyền thêm file đính kèm vào task này');
+  }
+
+  // Build attachment object
+  const attachment = {
+    name: file.originalname,
+    url: `/uploads/${file.filename}`,
+    uploadedAt: new Date(),
+  };
+
+  await taskRepository.addAttachment(taskId, attachment);
+
+  // Log activity
+  await activityLogService.log({
+    user: userId,
+    action: ACTIVITY_ACTIONS.ATTACHMENT_ADD,
+    entity: { type: ENTITY_TYPES.TASK, id: taskId },
+    metadata: { attachment: attachment.name },
+  });
+
+  const updatedTask = await taskRepository.getTaskById(taskId);
+  return ApiResponse.ok('Thêm file đính kèm thành công', updatedTask);
+};
+
+/**
+ * Remove attachment from task
+ */
+export const removeTaskAttachment = async (taskId, attachmentId, userId) => {
+  const task = await taskRepository.getTaskById(taskId);
+
+  if (!task) {
+    throw AppError.notFound('Task không tồn tại');
+  }
+
+  // Check if user has permission
+  const isCreator = task.createdBy?._id?.toString() === userId;
+  const isAssignee = task.assignees?.some(a => a.user?._id?.toString() === userId);
+
+  if (!isCreator && !isAssignee) {
+    throw AppError.forbidden('Bạn không có quyền xóa file đính kèm của task này');
+  }
+
+  await taskRepository.removeAttachment(taskId, attachmentId);
+
+  // Log activity
+  await activityLogService.log({
+    user: userId,
+    action: ACTIVITY_ACTIONS.ATTACHMENT_REMOVE,
+    entity: { type: ENTITY_TYPES.TASK, id: taskId },
+    metadata: { attachmentId },
+  });
 };

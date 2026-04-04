@@ -1,5 +1,4 @@
 export const FilterType = {
-  all: "tất cả",
   active: "đang làm",
   completed: "hoàn thành",
 };
@@ -22,5 +21,3 @@ export const options = [
     label: "Tất cả",
   },
 ];
-
-export const visibleTaskLimit = 4;

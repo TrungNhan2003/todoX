@@ -1,34 +1,29 @@
 import React, { useState } from "react";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
-import { Input } from "./ui/input";
 import { cn, getStatusColor, getPriorityColor } from "@/lib/utils";
-import { Calendar, CheckCircle2, Circle, SquarePen, Trash2, Users, Star, Clock } from "lucide-react";
+import { Calendar, CheckCircle2, Circle, SquarePen, Trash2, Users, Star, Clock, Folder, Paperclip, Upload, X } from "lucide-react";
 import api from "@/lib/axios";
 import { toast } from "sonner";
 import { useTaskStatuses } from "@/hooks/useData";
+import EditTaskDialog from "./EditTaskDialog";
 
 const TaskCard = ({ task, index, handleTaskChanged }) => {
-  const [isEditting, setIsEditting] = useState(false);
-  const [updateTaskTitle, setUpdateTaskTitle] = useState(task.title || "");
   const [isPriority, setIsPriority] = useState(false);
-  const [isUpdating, setIsUpdating] = useState(false); // ✅ Guard for race condition
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [showAttachments, setShowAttachments] = useState(false);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
   const { statuses, loading: statusesLoading } = useTaskStatuses();
+  const fileInputRef = React.useRef(null);
 
   // Check if task is high priority
   const isHighPriority = task.priority?.name === 'HIGH' || task.priority?.name === 'URGENT';
-  
+
   // Sync priority state when task changes
   React.useEffect(() => {
     setIsPriority(isHighPriority);
   }, [task.priority, isHighPriority]);
-  
-  // Debug log
-  React.useEffect(() => {
-    if (statuses && statuses.length > 0) {
-      console.log('Statuses loaded:', statuses);
-    }
-  }, [statuses]);
 
   // Delete task
   const deleteTask = async (taskId) => {
@@ -60,23 +55,14 @@ const TaskCard = ({ task, index, handleTaskChanged }) => {
     setIsUpdating(true); // ✅ Set updating flag
 
     try {
-      console.log('Updating task status:', {
-        taskId: task._id,
-        newStatusId: newStatusId,
-        statusType: typeof newStatusId
-      });
-
-      const response = await api.patch(`/tasks/${task._id}/status`, {
+      await api.patch(`/tasks/${task._id}/status`, {
         statusId: newStatusId
       });
 
-      console.log('Status update response:', response.data);
       toast.success("Đã cập nhật trạng thái.");
       handleTaskChanged(); // ✅ Call directly, no setTimeout
 
     } catch (error) {
-      console.error("Lỗi xảy ra khi cập nhật status:", error);
-      console.error('Error response:', error.response?.data);
       const message = error.response?.data?.message || "Lỗi xảy ra khi cập nhật trạng thái.";
       toast.error(message);
     } finally {
@@ -84,39 +70,48 @@ const TaskCard = ({ task, index, handleTaskChanged }) => {
     }
   };
 
-  // Save edit
-  const saveEdit = async () => {
-    if (!updateTaskTitle.trim()) {
-      toast.error("Tiêu đề không được để trống.");
+  // Upload attachment
+  const uploadAttachment = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Validate file size (5MB)
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("File quá lớn. Tối đa 5MB");
       return;
     }
+
+    setIsUploading(true);
     try {
-      await api.put(`/tasks/${task._id}`, {
-        title: updateTaskTitle,
-        isPriority: isPriority,
+      const formData = new FormData();
+      formData.append('file', file);
+
+      await api.post(`/tasks/${task._id}/attachments`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
       });
-      toast.success("Nhiệm vụ đã được cập nhật.");
-      setIsEditting(false);
+
+      toast.success("Đã upload file đính kèm!");
       handleTaskChanged();
     } catch (error) {
-      console.error("Lỗi xảy ra khi sửa task.", error);
-      toast.error("Lỗi xảy ra khi sửa nhiệm vụ.");
+      console.error("Lỗi upload attachment:", error);
+      toast.error("Lỗi khi upload file.");
+    } finally {
+      setIsUploading(false);
+      e.target.value = '';
     }
   };
 
-  // Toggle priority
-  const togglePriority = async () => {
+  // Delete attachment
+  const deleteAttachment = async (attachmentId) => {
+    if (!confirm("Xóa file đính kèm này?")) return;
+
     try {
-      const newPriority = !isPriority;
-      await api.put(`/tasks/${task._id}`, {
-        isPriority: newPriority,
-      });
-      setIsPriority(newPriority);
-      toast.success(newPriority ? "Đã bật ưu tiên" : "Đã tắt ưu tiên");
+      await api.delete(`/tasks/${task._id}/attachments/${attachmentId}`);
+      toast.success("Đã xóa file đính kèm!");
       handleTaskChanged();
     } catch (error) {
-      console.error("Lỗi xảy ra khi cập nhật priority.", error);
-      toast.error("Lỗi xảy ra khi cập nhật ưu tiên.");
+      console.error("Lỗi xóa attachment:", error);
+      toast.error("Lỗi khi xóa file.");
     }
   };
 
@@ -127,6 +122,15 @@ const TaskCard = ({ task, index, handleTaskChanged }) => {
   };
 
   const isDone = task.status?.name === 'DONE';
+
+  const getAttachmentIcon = (name) => {
+    const ext = name.split('.').pop().toLowerCase();
+    if (['jpg', 'jpeg', 'png', 'gif', 'svg', 'webp'].includes(ext)) return '🖼️';
+    if (['pdf', 'doc', 'docx', 'txt'].includes(ext)) return '📄';
+    if (['xls', 'xlsx', 'csv'].includes(ext)) return '📊';
+    if (['zip', 'rar', '7z'].includes(ext)) return '📦';
+    return '📎';
+  };
 
   return (
     <Card
@@ -171,32 +175,16 @@ const TaskCard = ({ task, index, handleTaskChanged }) => {
 
           {/* Title */}
           <div className="flex-1 min-w-0">
-            {isEditting ? (
-              <Input
-                placeholder="Tiêu đề nhiệm vụ"
-                className="flex-1 h-10 text-base border-border/50 focus:border-primary/50 focus:ring-primary/20"
-                type="text"
-                value={updateTaskTitle}
-                onChange={(e) => setUpdateTaskTitle(e.target.value)}
-                onKeyDown={handleKeyPress} // ✅ Replace onKeyPress with onKeyDown
-                onBlur={() => {
-                  setIsEditting(false);
-                  setUpdateTaskTitle(task.title || "");
-                }}
-                autoFocus
-              />
-            ) : (
-              <p
-                className={cn(
-                  "text-base font-medium transition-all duration-200",
-                  isDone
-                    ? "line-through text-muted-foreground"
-                    : "text-foreground"
-                )}
-              >
-                {task.title}
-              </p>
-            )}
+            <p
+              className={cn(
+                "text-base font-medium transition-all duration-200",
+                isDone
+                  ? "line-through text-muted-foreground"
+                  : "text-foreground"
+              )}
+            >
+              {task.title}
+            </p>
 
             {/* Description */}
             {task.description && (
@@ -216,28 +204,12 @@ const TaskCard = ({ task, index, handleTaskChanged }) => {
                 {task.status.name}
               </span>
             )}
-            {isPriority && (
+            {isHighPriority && (
               <span className="flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-full bg-yellow-100 text-yellow-800 border border-yellow-300">
                 <Star className="w-3 h-3 fill-yellow-500 text-yellow-500" />
                 Ưu tiên
               </span>
             )}
-            {/* Priority toggle button */}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                togglePriority();
-              }}
-              className={cn(
-                "p-1.5 rounded-full transition-colors",
-                isPriority 
-                  ? "bg-yellow-100 text-yellow-600 hover:bg-yellow-200" 
-                  : "bg-gray-100 text-gray-400 hover:bg-gray-200"
-              )}
-              title={isPriority ? "Tắt ưu tiên" : "Bật ưu tiên"}
-            >
-              <Star className={cn("w-4 h-4", isPriority && "fill-yellow-500")} />
-            </button>
           </div>
         </div>
 
@@ -245,6 +217,14 @@ const TaskCard = ({ task, index, handleTaskChanged }) => {
         <div className="flex items-center justify-between pl-11">
           {/* Meta info */}
           <div className="flex items-center gap-4 flex-wrap">
+            {/* Project/Category */}
+            {task.project && (
+              <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Folder className="w-3 h-3" />
+                <span className="font-medium">{task.project.name}</span>
+              </div>
+            )}
+
             {/* Created date */}
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
               <Calendar className="w-3 h-3" />
@@ -281,6 +261,16 @@ const TaskCard = ({ task, index, handleTaskChanged }) => {
                 )}
               </div>
             )}
+            {/* Attachments count */}
+            {task.attachments && task.attachments.length > 0 && (
+              <button
+                onClick={() => setShowAttachments(!showAttachments)}
+                className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary transition-colors"
+              >
+                <Paperclip className="w-3 h-3" />
+                <span>{task.attachments.length}</span>
+              </button>
+            )}
           </div>
 
           {/* Action buttons */}
@@ -289,10 +279,22 @@ const TaskCard = ({ task, index, handleTaskChanged }) => {
               variant="ghost"
               size="icon"
               className="flex-shrink-0 transition-colors size-8 text-muted-foreground hover:text-blue-600"
-              onClick={() => {
-                setIsEditting(true);
-                setUpdateTaskTitle(task.title || '');
-              }}
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploading}
+              title="Upload file đính kèm"
+            >
+              {isUploading ? (
+                <Upload className="w-4 h-4 animate-spin" />
+              ) : (
+                <Paperclip className="w-4 h-4" />
+              )}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="flex-shrink-0 transition-colors size-8 text-muted-foreground hover:text-blue-600"
+              onClick={() => setEditDialogOpen(true)}
+              title="Chỉnh sửa task"
             >
               <SquarePen className="w-4 h-4" />
             </Button>
@@ -306,7 +308,54 @@ const TaskCard = ({ task, index, handleTaskChanged }) => {
             </Button>
           </div>
         </div>
+
+        {/* Attachments list */}
+        {showAttachments && task.attachments && task.attachments.length > 0 && (
+          <div className="mt-3 pt-3 border-t">
+            <div className="flex flex-wrap gap-2">
+              {task.attachments.map((att, idx) => (
+                <div
+                  key={att._id || idx}
+                  className="flex items-center gap-2 px-3 py-2 bg-gray-50 rounded-lg text-xs group/att"
+                >
+                  <span>{getAttachmentIcon(att.name)}</span>
+                  <a
+                    href={`${import.meta.env.VITE_API_URL || 'http://localhost:5001'}${att.url}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium hover:underline truncate max-w-[150px]"
+                  >
+                    {att.name}
+                  </a>
+                  <button
+                    onClick={() => deleteAttachment(att._id)}
+                    className="opacity-0 group-hover/att:opacity-100 transition-opacity text-red-500 hover:text-red-700"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Hidden file input */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          className="hidden"
+          onChange={uploadAttachment}
+          accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar"
+        />
       </div>
+
+      {/* Edit Task Dialog */}
+      <EditTaskDialog
+        task={task}
+        open={editDialogOpen}
+        setOpen={setEditDialogOpen}
+        handleTaskChanged={handleTaskChanged}
+      />
     </Card>
   );
 };

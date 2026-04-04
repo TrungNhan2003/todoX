@@ -8,15 +8,20 @@ import { Header } from "@/components/Header";
 import StatsAndFilters from "@/components/StatsAndFilters";
 import TaskList from "@/components/TaskList";
 import TaskListPagination from "@/components/TaskListPagination";
+import { useProjects } from "@/hooks/useData";
 import api from "@/lib/axios";
 
 const HomePage = () => {
   const { user, logout } = useAuth();
+  const { projects, refreshProjects } = useProjects();
   const [taskBuffer, setTaskBuffer] = useState([]);
   const [activeTaskCount, setActiveTaskCount] = useState(0);
   const [completeTaskCount, setCompleteTaskCount] = useState(0);
-  const [filter, setFilter] = useState("all");
-  const [dateQuery, setDateQuery] = useState("today");
+  const [filter, setFilter] = useState("active");
+  const [sortBy, setSortBy] = useState(""); // Default no sort
+  const [filterPriority, setFilterPriority] = useState(false); // Filter by priority toggle
+  const [selectedProject, setSelectedProject] = useState(""); // Filter by project
+  const [dateQuery, setDateQuery] = useState("all"); // Default: show all tasks
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
 
@@ -24,20 +29,21 @@ const HomePage = () => {
 
   useEffect(() => {
     fetchTasks();
-  }, [dateQuery]);
+  }, [dateQuery, selectedProject]);
 
   useEffect(() => {
     setPage(1);
-  }, [filter, dateQuery]);
+  }, [filter, dateQuery, sortBy, filterPriority, selectedProject]);
 
   const fetchTasks = async () => {
     setLoading(true);
     try {
-      const res = await api.get(`/tasks?filter=${dateQuery}`);
+      const params = new URLSearchParams({ filter: dateQuery });
+      if (selectedProject) {
+        params.append('project', selectedProject);
+      }
+      const res = await api.get(`/tasks?${params.toString()}`);
       const tasks = res.data.data || [];
-
-      console.log('Fetched tasks:', tasks.length, 'tasks');
-      console.log('First task status:', tasks[0]?.status);
 
       setTaskBuffer(tasks);
 
@@ -45,12 +51,9 @@ const HomePage = () => {
       const activeCount = tasks.filter(t => t.status?.name !== 'DONE').length;
       const completedCount = tasks.filter(t => t.status?.name === 'DONE').length;
 
-      console.log('Active:', activeCount, 'Completed:', completedCount);
-
       setActiveTaskCount(activeCount);
       setCompleteTaskCount(completedCount);
     } catch (error) {
-      console.error("Lỗi xảy ra khi truy xuất tasks:", error);
       toast.error("Lỗi xảy ra khi truy xuất tasks.");
     } finally {
       setLoading(false);
@@ -78,14 +81,42 @@ const HomePage = () => {
   };
 
   const filteredTasks = taskBuffer.filter((task) => {
+    // First filter by status
+    let matchFilter = true;
     switch (filter) {
       case "active":
-        return task.status?.name !== 'DONE';
+        matchFilter = task.status?.name !== 'DONE';
+        break;
       case "completed":
-        return task.status?.name === 'DONE';
+        matchFilter = task.status?.name === 'DONE';
+        break;
       default:
-        return true;
+        matchFilter = true;
     }
+
+    // Then filter by priority if filterPriority is true
+    if (matchFilter && filter === 'active' && filterPriority) {
+      const priorityName = task.priority?.name || '';
+      const priorityLevel = task.priority?.level || 0;
+      matchFilter = priorityName === 'HIGH' || priorityName === 'URGENT' || priorityLevel >= 3;
+    }
+
+    return matchFilter;
+  }).sort((a, b) => {
+    // Only apply sorting when filter is 'active' and sortBy is not 'priority'
+    if (filter === 'active') {
+      switch (sortBy) {
+        case 'category':
+          // Sort by project/category name
+          return (a.project?.name || '').localeCompare(b.project?.name || '');
+        case 'alphabetical':
+          // Sort alphabetically by task title
+          return (a.title || '').localeCompare(b.title || '');
+        default:
+          return 0;
+      }
+    }
+    return 0;
   });
 
   const visibleTasks = filteredTasks.slice(
@@ -109,11 +140,22 @@ const HomePage = () => {
         <div className="w-full max-w-2xl p-6 mx-auto space-y-6">
           <Header user={user} onLogout={logout} />
 
-          <AddTask handleNewTaskAdded={handleTaskChanged} />
+          <AddTask 
+            handleNewTaskAdded={handleTaskChanged} 
+            onProjectCreated={refreshProjects}
+            onTaskCreated={() => setSelectedProject("")}
+          />
 
           <StatsAndFilters
             filter={filter}
             setFilter={setFilter}
+            sortBy={sortBy}
+            setSortBy={setSortBy}
+            filterPriority={filterPriority}
+            setFilterPriority={setFilterPriority}
+            selectedProject={selectedProject}
+            setSelectedProject={setSelectedProject}
+            projects={projects}
             activeTasksCount={activeTaskCount}
             completedTasksCount={completeTaskCount}
           />

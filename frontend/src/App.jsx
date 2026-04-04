@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
+import EmailVerifyPage from './pages/EmailVerifyPage';
 import NotFound from './pages/NotFound';
 import './index.css';
 
@@ -41,6 +42,10 @@ function App() {
           <Route
             path="/register"
             element={<RegisterPage />}
+          />
+          <Route
+            path="/verify"
+            element={<EmailVerifyPage />}
           />
           <Route
             path="/"

@@ -40,14 +40,13 @@ export const AuthProvider = ({ children }) => {
   const register = async (email, password, fullName) => {
     try {
       const response = await api.post('/auth/register', { email, password, fullName });
-      const { user, token } = response.data.data;
-      
-      localStorage.setItem('token', token);
-      localStorage.setItem('user', JSON.stringify(user));
-      setUser(user);
-      
-      toast.success('Đăng ký thành công!');
-      return { success: true };
+      const { user, message } = response.data.data;
+
+      // Don't auto-login after registration - user needs to verify email first
+      // Just return success so the UI can show the "check email" screen
+
+      toast.success(message || 'Đăng ký thành công! Vui lòng kiểm tra email để xác thực.');
+      return { success: true, user, message };
     } catch (error) {
       const message = error.response?.data?.message || error.response?.data?.response?.message || 'Đăng ký thất bại';
       toast.error(message);

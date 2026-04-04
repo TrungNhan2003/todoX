@@ -1,8 +1,13 @@
 import express from 'express';
 import cors from 'cors';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import routes from '../routes/index.js';
 import errorHandler, { notFoundHandler } from '../middlewares/errorHandler.js';
 import { apiLimiter } from '../middlewares/rateLimiter.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 
@@ -16,7 +21,7 @@ app.use(
     origin: function (origin, callback) {
       // Allow requests with no origin (like mobile apps or curl requests)
       if (!origin) return callback(null, true);
-      
+
       if (allowedOrigins.indexOf(origin) !== -1 || origin === '*') {
         callback(null, true);
       } else {
@@ -31,8 +36,12 @@ app.use(
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+// Serve static files for uploads
+app.use('/uploads', express.static(path.join(__dirname, '../../uploads')));
+
 // Rate limiting - disable in development
-if (process.env.NODE_ENV !== 'development') {
+const isDevelopment = process.env.NODE_ENV === 'development' || !process.env.NODE_ENV;
+if (!isDevelopment) {
   app.use('/api', apiLimiter);
 }
 

@@ -14,7 +14,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useProjects } from "@/hooks/useData";
 
-const AddTask = ({ handleNewTaskAdded }) => {
+const AddTask = ({ handleNewTaskAdded, onProjectCreated, onTaskCreated }) => {
   const [open, setOpen] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [title, setTitle] = useState("");
@@ -25,7 +25,10 @@ const AddTask = ({ handleNewTaskAdded }) => {
   const [deadline, setDeadline] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const { projects, loading: projectsLoading } = useProjects();
+  const { projects, loading: projectsLoading, refreshProjects } = useProjects();
+
+  // Check if form is valid for submission
+  const isFormValid = title.trim() !== '' && selectedProject !== '';
 
   const resetForm = () => {
     setTitle("");
@@ -48,17 +51,35 @@ const AddTask = ({ handleNewTaskAdded }) => {
         name: newGroupName.trim(),
         description: `Nhóm ${newGroupName.trim()}`,
       });
-      
+
       toast.success(`Đã tạo nhóm "${newGroupName.trim()}"`);
       setSelectedProject(response.data.data._id);
       setNewGroupName("");
       setShowCreateGroup(false);
-      
-      // Refresh projects list
-      handleNewTaskAdded();
+
+      // Refresh projects list using AJAX
+      await refreshProjects();
+      if (onProjectCreated) {
+        onProjectCreated();
+      }
     } catch (error) {
       console.error("Lỗi khi tạo nhóm:", error);
-      toast.error("Không thể tạo nhóm");
+      
+      // Detailed error handling
+      const status = error.response?.status;
+      const message = error.response?.data?.message || error.message;
+      
+      if (status === 429) {
+        toast.error("Quá nhiều yêu cầu! Vui lòng đợi 15 phút và thử lại.");
+      } else if (status === 400) {
+        toast.error(`Dữ liệu không hợp lệ: ${message}`);
+      } else if (status === 401) {
+        toast.error("Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.");
+      } else if (status === 403) {
+        toast.error("Bạn không có quyền thực hiện thao tác này.");
+      } else {
+        toast.error(`Không thể tạo nhóm: ${message}`);
+      }
     }
   };
 
@@ -76,29 +97,52 @@ const AddTask = ({ handleNewTaskAdded }) => {
     setLoading(true);
 
     try {
-      // Parse deadline if provided
-      let dueDate = null;
-      if (deadline) {
-        dueDate = new Date(deadline).toISOString();
-      }
-
-      // Create task with priority toggle
-      await api.post("/tasks", {
+      // Build task data - only include fields that have values
+      const taskData = {
         title: title.trim(),
         description: description.trim() || undefined,
         project: selectedProject,
-        dueDate: dueDate,
-        isPriority: !!isPriority, // Ensure boolean
-      });
+        isPriority: isPriority,
+      };
+
+      // Only include dueDate if it's actually set
+      if (deadline && deadline.trim() !== '') {
+        const parsedDate = new Date(deadline);
+        if (!isNaN(parsedDate.getTime())) {
+          taskData.dueDate = parsedDate.toISOString();
+        }
+      }
+
+      // Create task with priority toggle
+      await api.post("/tasks", taskData);
 
       toast.success("Đã thêm task thành công!");
       resetForm();
       setOpen(false);
       handleNewTaskAdded();
+      if (onTaskCreated) {
+        onTaskCreated();
+      }
     } catch (error) {
       console.error("Lỗi khi thêm task:", error);
-      const message = error.response?.data?.message || "Lỗi xảy ra khi thêm task";
-      toast.error(message);
+      
+      // Detailed error handling
+      const status = error.response?.status;
+      const message = error.response?.data?.message || error.message;
+      
+      if (status === 429) {
+        toast.error("Quá nhiều yêu cầu! Vui lòng đợi 15 phút và thử lại.");
+      } else if (status === 400) {
+        toast.error(`Dữ liệu không hợp lệ: ${message}`);
+      } else if (status === 401) {
+        toast.error("Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.");
+      } else if (status === 403) {
+        toast.error("Bạn không có quyền thực hiện thao tác này.");
+      } else if (status === 404) {
+        toast.error("Không tìm thấy dự án được chọn.");
+      } else {
+        toast.error(`Lỗi xảy ra khi thêm task: ${message}`);
+      }
     } finally {
       setLoading(false);
     }
@@ -157,9 +201,12 @@ const AddTask = ({ handleNewTaskAdded }) => {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               onKeyPress={handleKeyPress}
-              className="h-12 text-base"
+              className={`h-12 text-base ${title.trim() && 'border-green-500'}`}
               autoFocus
             />
+            {title.trim() && (
+              <p className="text-xs text-green-600">✓ Đã nhập</p>
+            )}
           </div>
 
           {/* Description */}
@@ -220,7 +267,7 @@ const AddTask = ({ handleNewTaskAdded }) => {
                 <select
                   value={selectedProject}
                   onChange={(e) => setSelectedProject(e.target.value)}
-                  className="flex-1 h-12 px-4 text-base bg-background border rounded-md border-border/50 focus:border-primary/50 focus:ring-primary/20"
+                  className={`flex-1 h-12 px-4 text-base bg-background border rounded-md border-border/50 focus:border-primary/50 focus:ring-primary/20 ${selectedProject && 'border-green-500'}`}
                 >
                   <option value="">Chọn nhóm...</option>
                   {projects.map((project) => (
@@ -240,11 +287,9 @@ const AddTask = ({ handleNewTaskAdded }) => {
                 </Button>
               </div>
             )}
-            
-            {!showCreateGroup && (
-              <p className="text-xs text-muted-foreground">
-                Chọn nhóm có sẵn hoặc nhấn + để tạo nhóm mới
-              </p>
+
+            {!showCreateGroup && selectedProject && (
+              <p className="text-xs text-green-600">✓ Đã chọn nhóm</p>
             )}
           </div>
 
@@ -313,11 +358,17 @@ const AddTask = ({ handleNewTaskAdded }) => {
               variant="gradient"
               onClick={addTask}
               className="flex-1"
-              disabled={loading || !title.trim() || (!selectedProject && !showCreateGroup)}
+              disabled={loading || !isFormValid}
+              title={!isFormValid ? "Vui lòng điền đầy đủ các trường bắt buộc (*)" : ""}
             >
               {loading ? "Đang thêm..." : "Thêm Task"}
             </Button>
           </div>
+          {!isFormValid && (
+            <p className="text-xs text-center text-muted-foreground">
+              ⚠️ Vui lòng điền đầy đủ các trường có dấu (*)
+            </p>
+          )}
         </div>
       </DialogContent>
     </Dialog>

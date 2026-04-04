@@ -6,12 +6,12 @@ import { logger } from '../utils/logger.js';
  * Global error handling middleware
  */
 export const errorHandler = (err, req, res, next) => {
-  // Log error
-  logger.error({
-    message: err.message,
+  // Log error with proper string message + meta object
+  logger.error(`[${err.name || 'Error'}] ${err.message}`, {
     stack: err.stack,
     path: req.path,
     method: req.method,
+    ...(err.code ? { code: err.code } : {}),
   });
 
   // Operational error (trusted)
