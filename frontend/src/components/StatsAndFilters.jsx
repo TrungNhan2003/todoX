@@ -17,25 +17,9 @@ const StatsAndFilters = ({
   projects = [],
 }) => {
   return (
-    <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-      {/* phần thống kê */}
-      <div className="flex gap-3">
-        <Badge
-          variant="secondary"
-          className="bg-white/50 text-accent-foreground border-info/20"
-        >
-          {activeTasksCount} {FilterType.active}
-        </Badge>
-        <Badge
-          variant="secondary"
-          className="bg-white/50 text-success border-success/20"
-        >
-          {completedTasksCount} {FilterType.completed}
-        </Badge>
-      </div>
-
+    <div className="flex items-center justify-end gap-3">
       {/* phần filter */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center w-full sm:w-auto">
+      <div className="flex gap-2 items-center">
         {/* Filter buttons */}
         <div className="flex gap-2">
           {Object.keys(FilterType).map((type) => (
